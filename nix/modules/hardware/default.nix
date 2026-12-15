@@ -199,6 +199,24 @@ in
         boot.
       '';
     };
+
+    nvmeInterruptCoalescing = mkOption {
+      type = types.nullOr (types.strMatching "^0x[0-9a-fA-F]{1,4}$");
+      default = "0x107";
+      example = "0x000";
+      description = ''
+        Value passed to `nvme set-feature <dev> -f 8 --value <val>` at boot by
+        `nvme-interrupt-coalescing.service` (NVMe Feature 0x08: low byte is
+        0-based Aggregation Threshold THR, high byte is Aggregation Time TIME
+        in 100 us units).
+
+        `"0x107"` (TIME=100 us, THR=8 entries) matches stock DGX OS and avoids
+        IRQ storms under high queue-depth SSD-backed Engram/PLE concurrency.
+        `"0x000"` disables coalescing (TIME=0, THR=1) for minimum 4K QD1 read
+        latency. `null` disables the boot service and leaves drive firmware
+        defaults intact.
+      '';
+    };
   };
 
   config = mkIf cfg.enable {
@@ -425,9 +443,9 @@ in
       ACTION=="add", SUBSYSTEM=="infiniband", PROGRAM="${pkgs.rdma-core}/lib/udev/rdma_rename %k NAME_FALLBACK"
     '';
 
-    # nvidia-nvme-options: interrupt coalescing on every NVMe drive, as DGX OS sets it each boot.
-    systemd.services.nvme-interrupt-coalescing = {
-      description = "Configure NVMe interrupt coalescing";
+    # nvidia-nvme-options: interrupt coalescing on every NVMe drive (defaults to 0x107 as DGX OS sets).
+    systemd.services.nvme-interrupt-coalescing = mkIf (cfg.nvmeInterruptCoalescing != null) {
+      description = "Configure NVMe interrupt coalescing (${cfg.nvmeInterruptCoalescing})";
       wantedBy = [ "multi-user.target" ];
       after = [ "systemd-udev-settle.service" "systemd-udevd.service" ];
       unitConfig.ConditionPathExistsGlob = "/dev/nvme[0-9]*";
@@ -439,7 +457,7 @@ in
       script = ''
         for dev in /dev/nvme[0-9]*; do
           [[ $dev =~ ^/dev/nvme[0-9]+$ ]] || continue
-          nvme set-feature "$dev" -f 8 --value 0x107
+          nvme set-feature "$dev" -f 8 --value ${cfg.nvmeInterruptCoalescing}
         done
       '';
     };

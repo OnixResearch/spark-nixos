@@ -62,9 +62,14 @@ let
     (a: !a.assertion && pkgs.lib.hasInfix "system76" a.message)
     system.config.assertions;
   base = host { };
+  coalOff = host { hardware.dgx-spark.nvmeInterruptCoalescing = "0x000"; };
+  coalNull = host { hardware.dgx-spark.nvmeInterruptCoalescing = null; };
 in
 assert !(tripsSystem76 base);
 assert tripsSystem76 (host { hardware.system76.power-daemon.enable = true; });
+assert pkgs.lib.hasInfix "--value 0x107" base.config.systemd.services.nvme-interrupt-coalescing.script;
+assert pkgs.lib.hasInfix "--value 0x000" coalOff.config.systemd.services.nvme-interrupt-coalescing.script;
+assert !(coalNull.config.systemd.services ? nvme-interrupt-coalescing && coalNull.config.systemd.services.nvme-interrupt-coalescing.enable);
 pkgs.runCommand "hardware-eval"
 {
   drvPath4k = drvPath base;
